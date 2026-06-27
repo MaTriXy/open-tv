@@ -26,7 +26,6 @@ const ARG_YTDLP_PATH: &str = "--script-opts=ytdl_hook-ytdl_path=";
 const ARG_VOLUME: &str = "--volume=";
 const ARG_HTTP_HEADERS: &str = "--http-header-fields=";
 const ARG_USER_AGENT: &str = "--user-agent=";
-const ARG_IGNORE_SSL: &str = "--ytdl-raw-options=no-check-certificates=True";
 const ARG_PREFETCH_PLAYLIST: &str = "--prefetch-playlist=yes";
 const ARG_LOOP_PLAYLIST: &str = "--loop-playlist=inf";
 const ARG_HWDEC: &str = "--hwdec=auto";
@@ -35,8 +34,6 @@ const ARG_GPU_PROFILE_HIGH_QUALITY: &str = "--profile=high-quality";
 const ARG_NO_RESUME_PLAYBACK: &str = "--no-resume-playback";
 const MPV_BIN_NAME: &str = "mpv";
 const YTDLP_BIN_NAME: &str = "yt-dlp";
-const HTTP_ORIGIN: &str = "origin:";
-const HTTP_REFERRER: &str = "referer:";
 static MPV_PATH: LazyLock<String> = LazyLock::new(|| get_bin(MPV_BIN_NAME));
 static YTDLP_PATH: LazyLock<String> = LazyLock::new(|| find_macos_bin(YTDLP_BIN_NAME));
 
@@ -147,12 +144,13 @@ fn get_play_args(
     source: &Option<Source>,
 ) -> Result<Vec<String>> {
     let mut args = Vec::new();
+    let mut media_args = Vec::new();
     let settings = get_settings()?;
     let headers = sql::get_channel_headers_by_id(channel.id.context("no channel id?")?)?;
-    args.push(channel.url.clone().context("no url")?);
+    append_media_url_args(&mut media_args, channel.url.as_deref().context("no url")?)?;
     if channel.episode_num.is_some() {
         for url in sql::find_all_episodes_after(channel)? {
-            args.push(url);
+            append_media_url_args(&mut media_args, &url)?;
         }
         args.push(ARG_NO_RESUME_PLAYBACK.to_string());
     }
@@ -193,46 +191,59 @@ fn get_play_args(
         args.push(format!("{ARG_VOLUME}{volume}"));
     }
     if headers.is_some() || source.is_some() {
-        set_headers(headers, &mut args, source);
+        set_headers(headers, &mut args, source)?;
     }
     if let Some(mpv_params) = settings.mpv_params {
-        #[cfg(not(target_os = "windows"))]
-        let mut params = shell_words::split(&mpv_params)?;
-        #[cfg(target_os = "windows")]
-        let mut params = winsplit::split(&mpv_params);
+        let mut params = validate_user_mpv_params(&mpv_params)?;
         args.append(&mut params);
     }
+    args.append(&mut media_args);
     Ok(args)
+}
+
+pub(crate) fn normalize_media_url_args_for_mpv(url: &str) -> Result<Vec<String>> {
+    crate::security_headers::normalize_media_url_args_for_mpv(url)
+}
+
+pub(crate) fn validate_user_mpv_params(mpv_params: &str) -> Result<Vec<String>> {
+    crate::security_headers::validate_user_mpv_params(mpv_params)
+}
+
+fn append_media_url_args(args: &mut Vec<String>, url: &str) -> Result<()> {
+    let normalized = normalize_media_url_args_for_mpv(url)?;
+    if normalized.first().map(|arg| arg.as_str()) == Some("--")
+        && args.iter().any(|arg| arg == "--")
+    {
+        args.extend(normalized.into_iter().skip(1));
+    } else {
+        args.extend(normalized);
+    }
+    Ok(())
 }
 
 fn set_headers(
     headers: Option<ChannelHttpHeaders>,
     args: &mut Vec<String>,
     source: &Option<Source>,
-) {
+) -> Result<()> {
     let headers = headers.unwrap_or_default();
-    let mut headers_vec: Vec<String> = Vec::with_capacity(2);
-    if let Some(origin) = headers.http_origin {
-        headers_vec.push(format!("{HTTP_ORIGIN}{origin}"));
-    }
-    if let Some(referrer) = headers.referrer {
-        headers_vec.push(format!("{HTTP_REFERRER}{referrer}"));
-    }
-    if let Some(user_agent) = headers
-        .user_agent
-        .or_else(|| source.as_ref().and_then(|f| f.stream_user_agent.clone()))
+    let source_user_agent = source
+        .as_ref()
+        .and_then(|source| source.stream_user_agent.as_deref());
+    if let Some(user_agent) =
+        crate::security_headers::build_mpv_user_agent_arg_value(&headers, source_user_agent)?
     {
         args.push(format!("{ARG_USER_AGENT}{user_agent}"));
     }
     if let Some(ignore_ssl) = headers.ignore_ssl {
         if ignore_ssl == true {
-            args.push(ARG_IGNORE_SSL.to_string());
+            args.push(crate::security_headers::build_mpv_invalid_certificate_bypass_arg());
         }
     }
-    if headers_vec.len() > 0 {
-        let headers = headers_vec.join(",");
+    if let Some(headers) = crate::security_headers::build_mpv_http_header_fields(&headers)? {
         args.push(format!("{ARG_HTTP_HEADERS}{headers}"));
     }
+    Ok(())
 }
 
 fn get_path(path_str: String) -> String {
@@ -245,4 +256,66 @@ fn get_file_name() -> String {
     let current_time = Local::now();
     let formatted_time = current_time.format("%Y-%m-%d-%H-%M-%S").to_string();
     format!("{formatted_time}.mp4")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        append_media_url_args, normalize_media_url_args_for_mpv, validate_user_mpv_params,
+    };
+
+    #[test]
+    fn security_rejects_dangerous_mpv_switches_in_user_params() {
+        let dangerous_params = [
+            "--script=/tmp/payload.lua",
+            "--scripts=/tmp/mpv-scripts",
+            "--script-opts=ytdl_hook-ytdl_path=/tmp/fake-ytdl",
+            "--config=/tmp/mpv.conf",
+            "--profile=external-provider-profile",
+            "--input-conf=/tmp/input.conf",
+            "--input-ipc-server=/tmp/mpv.sock",
+            "--input-commands=quit",
+            "--http-header-fields=Authorization: Bearer secret",
+            "--stream-record=/tmp/provider-controlled.ts",
+            "--tls-verify=no",
+            "--ytdl-raw-options=no-check-certificates=True",
+        ];
+
+        for param in dangerous_params {
+            assert!(
+                validate_user_mpv_params(param).is_err(),
+                "{param} should be denied",
+            );
+        }
+    }
+
+    #[test]
+    fn security_separates_media_urls_beginning_with_dash_from_mpv_options() {
+        let url = "-https://provider.example/live/1.ts";
+
+        let args = normalize_media_url_args_for_mpv(url).unwrap();
+
+        assert_eq!(
+            args,
+            vec!["--".to_string(), url.to_string()],
+            "provider-controlled media URLs beginning with '-' must not be parsed as mpv options",
+        );
+    }
+
+    #[test]
+    fn security_uses_single_option_terminator_for_dash_prefixed_media_urls() {
+        let mut args = Vec::new();
+
+        append_media_url_args(&mut args, "-https://provider.example/live/1.ts").unwrap();
+        append_media_url_args(&mut args, "-https://provider.example/live/2.ts").unwrap();
+
+        assert_eq!(
+            args,
+            vec![
+                "--".to_string(),
+                "-https://provider.example/live/1.ts".to_string(),
+                "-https://provider.example/live/2.ts".to_string(),
+            ],
+        );
+    }
 }

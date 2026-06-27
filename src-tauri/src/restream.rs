@@ -1,4 +1,5 @@
 use std::{
+    net::{IpAddr, Ipv4Addr, SocketAddr},
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     time::Duration,
@@ -18,14 +19,13 @@ use tokio::{
 };
 
 use crate::{
-    mpv,
+    mpv, security_headers,
     settings::get_settings,
     sql,
     types::{AppState, Channel, CustomChannel, NetworkInfo},
     utils::{get_bin, serialize_to_file},
 };
 
-const WAN_IP_API: &str = "https://api.ipify.org";
 const FFMPEG_BIN_NAME: &str = "ffmpeg";
 #[cfg(target_os = "windows")]
 const CREATE_NO_WINDOW: u32 = 0x08000000;
@@ -34,23 +34,14 @@ fn start_ffmpeg_listening(channel: Channel, restream_dir: PathBuf) -> Result<Chi
     let headers = sql::get_channel_headers_by_id(channel.id.context("no channel id")?)?;
     let playlist_dir = get_playlist_dir(restream_dir);
     let mut command = Command::new(get_bin(FFMPEG_BIN_NAME));
-    if let Some(headers) = headers {
-        if let Some(referrer) = headers.referrer {
+    if let Some(headers) = headers.as_ref() {
+        for header in security_headers::build_ffmpeg_header_args(headers)? {
             command.arg("-headers");
-            command.arg(format!("Referer: {referrer}"));
-        }
-        if let Some(user_agent) = headers.user_agent {
-            command.arg("-headers");
-            command.arg(format!("User-Agent: {user_agent}"));
-        }
-        if let Some(origin) = headers.http_origin {
-            command.arg("-headers");
-            command.arg(format!("Origin: {origin}"));
+            command.arg(header);
         }
         if let Some(ignore_ssl) = headers.ignore_ssl {
             if ignore_ssl {
-                command.arg("-tls_verify");
-                command.arg("0");
+                command.args(security_headers::build_ffmpeg_tls_verify_bypass_args());
             }
         }
     }
@@ -91,11 +82,27 @@ async fn start_web_server(
     let file_server = warp::fs::dir(restream_dir);
     let (tx, rx) = oneshot::channel::<bool>();
     let (_, server) =
-        warp::serve(file_server).bind_with_graceful_shutdown(([0, 0, 0, 0], port), async {
+        warp::serve(file_server).bind_with_graceful_shutdown(restream_bind_addr(port), async {
             rx.await.ok();
         });
     let handle = tokio::spawn(server);
     return Ok((tx, handle));
+}
+
+pub(crate) fn restream_bind_addr(port: u16) -> SocketAddr {
+    SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), port)
+}
+
+pub(crate) fn loopback_restream_url(port: u16) -> String {
+    format!("http://127.0.0.1:{port}/stream.m3u8")
+}
+
+pub(crate) fn advertised_restream_urls_for_loopback(
+    port: u16,
+    _local_ips: &[String],
+    _wan_ip: Option<&str>,
+) -> Vec<String> {
+    vec![loopback_restream_url(port)]
 }
 
 pub async fn start_restream(
@@ -205,24 +212,42 @@ pub fn share_restream(address: String, channel: Channel, path: String) -> Result
 
 pub async fn get_network_info() -> Result<NetworkInfo> {
     let port = get_settings()?.restream_port.unwrap_or(3000);
+    let loopback_url = loopback_restream_url(port);
     Ok(NetworkInfo {
         port,
-        local_ips: get_ips(port)?,
-        wan_ip: get_wan_ip(port).await?,
+        local_ips: advertised_restream_urls_for_loopback(port, &[], None),
+        wan_ip: loopback_url,
     })
 }
 
-fn get_ips(port: u16) -> Result<Vec<String>> {
-    Ok(if_addrs::get_if_addrs()?
-        .iter()
-        .filter(|i| i.ip().is_ipv4() && !i.ip().is_loopback())
-        .map(|i| format!("http://{}:{port}/stream.m3u8", i.ip().to_string()))
-        .collect())
-}
+#[cfg(test)]
+mod tests {
+    use super::{advertised_restream_urls_for_loopback, loopback_restream_url, restream_bind_addr};
 
-async fn get_wan_ip(port: u16) -> Result<String> {
-    Ok(format!(
-        "http://{}:{port}/stream.m3u8",
-        reqwest::get(WAN_IP_API).await?.text().await?
-    ))
+    #[test]
+    fn security_binds_restream_server_to_loopback_by_default() {
+        let addr = restream_bind_addr(31337);
+
+        assert!(
+            addr.ip().is_loopback(),
+            "restream server must bind to loopback by default, not {addr}",
+        );
+    }
+
+    #[test]
+    fn security_advertises_only_loopback_restream_url_while_loopback_bound() {
+        let lan_urls = vec![
+            "http://192.168.1.50:31337/stream.m3u8".to_string(),
+            "http://10.0.0.20:31337/stream.m3u8".to_string(),
+        ];
+        let wan_url = "http://203.0.113.5:31337/stream.m3u8";
+
+        let advertised = advertised_restream_urls_for_loopback(31337, &lan_urls, Some(wan_url));
+
+        assert_eq!(
+            advertised,
+            vec![loopback_restream_url(31337)],
+            "loopback-only restream mode must not advertise LAN or WAN URLs",
+        );
+    }
 }

@@ -1,7 +1,7 @@
 use crate::types::{AppState, Channel, ChannelPreserve};
 use crate::{
     log::log,
-    m3u,
+    m3u, security_headers,
     settings::{get_default_record_path, get_settings},
     source_type, sql,
     types::Source,
@@ -12,10 +12,7 @@ use chrono::{DateTime, Local, Utc};
 use directories::ProjectDirs;
 use indexmap::IndexMap;
 use regex::Regex;
-use reqwest::{
-    Client,
-    header::{HeaderMap, HeaderValue},
-};
+use reqwest::Client;
 use serde::Serialize;
 use std::{
     env::{consts::OS, current_exe},
@@ -89,25 +86,21 @@ pub async fn download(
         .map_err(|e| log(format!("{:?}", e)));
 
     let headers = sql::get_channel_headers_by_id(channel.id.context("no channel id?")?)?;
-    let mut client = Client::builder();
-    let mut headers_map = HeaderMap::new();
-    if let Some(headers) = headers.as_ref() {
-        if let Some(origin) = headers.http_origin.as_ref() {
-            headers_map.insert("Origin", HeaderValue::from_str(origin)?);
-        }
-        if let Some(referrer) = headers.referrer.as_ref() {
-            headers_map.insert("Referer", HeaderValue::from_str(referrer)?);
-        }
-        if let Some(ignore_ssl) = headers.ignore_ssl {
-            if ignore_ssl {
-                client = client.danger_accept_invalid_certs(true);
-            }
-        }
-    }
+    let client = security_headers::apply_channel_invalid_certificate_policy(
+        Client::builder(),
+        headers.as_ref(),
+    );
+    let headers_map = headers
+        .as_ref()
+        .map(security_headers::build_reqwest_default_headers)
+        .transpose()?
+        .unwrap_or_default();
     let user_agent = headers
-        .and_then(|f| f.user_agent)
-        .or(source.stream_user_agent)
-        .unwrap_or_else(|| DEFAULT_USER_AGENT.to_string());
+        .as_ref()
+        .and_then(|f| f.user_agent.as_deref())
+        .or(source.stream_user_agent.as_deref())
+        .unwrap_or(DEFAULT_USER_AGENT);
+    let user_agent = security_headers::validated_reqwest_user_agent(user_agent)?;
     let client = client
         .user_agent(user_agent)
         .default_headers(headers_map)

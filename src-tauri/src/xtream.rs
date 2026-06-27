@@ -19,7 +19,8 @@ use chrono::DateTime;
 use chrono::Local;
 use chrono::NaiveDateTime;
 use futures::future::join_all;
-use reqwest::Client;
+use reqwest::header::CONTENT_TYPE;
+use reqwest::{Client, StatusCode};
 use rusqlite::Transaction;
 use serde::Deserialize;
 use serde::Serialize;
@@ -200,10 +201,76 @@ async fn get_xtream_http_data<T>(mut url: Url, action: &str, user_agent: &String
 where
     T: serde::de::DeserializeOwned,
 {
-    let client = Client::builder().user_agent(user_agent).build()?;
     url.query_pairs_mut().append_pair("action", action);
-    let data = client.get(url).send().await?.json::<T>().await?;
-    Ok(data)
+    get_xtream_http_json(url, user_agent).await
+}
+
+async fn get_xtream_http_json<T>(url: Url, user_agent: &String) -> Result<T>
+where
+    T: serde::de::DeserializeOwned,
+{
+    let client = build_xtream_client(user_agent)?;
+    let redacted_url = redact_xtream_url_for_error(&url);
+    let response = client.get(url.clone()).send().await.map_err(|e| {
+        anyhow!(
+            "Failed to send Xtream request to {}: {}",
+            redacted_url,
+            e.without_url()
+        )
+    })?;
+    let status = response.status();
+    let content_type = response
+        .headers()
+        .get(CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok());
+    validate_xtream_response_metadata(&url, status, content_type)?;
+    response.json::<T>().await.map_err(|e| {
+        anyhow!(
+            "Failed to parse Xtream JSON response from {}: {}",
+            redacted_url,
+            e.without_url()
+        )
+    })
+}
+
+fn build_xtream_client(user_agent: &str) -> Result<Client> {
+    crate::security_headers::apply_reqwest_user_agent(Client::builder(), user_agent)?
+        .build()
+        .context("failed to build Xtream HTTP client")
+}
+
+fn redact_xtream_url_for_error(url: &Url) -> String {
+    crate::security_headers::redact_url_for_error(url.as_str())
+}
+
+fn validate_xtream_response_metadata(
+    url: &Url,
+    status: StatusCode,
+    content_type: Option<&str>,
+) -> Result<()> {
+    let redacted_url = redact_xtream_url_for_error(url);
+    if !status.is_success() {
+        anyhow::bail!("Xtream request failed with HTTP {status} for {redacted_url}");
+    }
+    let Some(content_type) = content_type else {
+        anyhow::bail!("Xtream request returned response without Content-Type for {redacted_url}");
+    };
+    if !is_json_content_type(content_type) {
+        anyhow::bail!(
+            "Xtream request returned non-JSON response ({content_type}) for {redacted_url}"
+        );
+    }
+    Ok(())
+}
+
+fn is_json_content_type(content_type: &str) -> bool {
+    let media_type = content_type
+        .split(';')
+        .next()
+        .unwrap_or_default()
+        .trim()
+        .to_ascii_lowercase();
+    media_type == "application/json" || media_type.ends_with("+json")
 }
 
 fn process_xtream(
@@ -595,8 +662,7 @@ fn get_timeshift_url(mut url: Url, start: String, end: String, stream_id: &str) 
 async fn get_status(source: &mut Source) -> Result<(i64, XtreamStatus)> {
     let url = build_xtream_url(source)?;
     let user_agent = get_user_agent_from_source(&source)?;
-    let client = Client::builder().user_agent(user_agent).build()?;
-    let data = client.get(url).send().await?.json::<XtreamStatus>().await?;
+    let data = get_xtream_http_json::<XtreamStatus>(url, &user_agent).await?;
     Ok((source.id.context("no id")?, data))
 }
 
@@ -614,4 +680,105 @@ pub async fn get_all_expiries() -> Result<HashMap<i64, i64>> {
         })
         .collect();
     Ok(statuses)
+}
+
+#[cfg(test)]
+mod tests {
+    use reqwest::StatusCode;
+
+    use crate::{source_type, types::Source};
+
+    use super::{
+        build_xtream_client, build_xtream_url, is_json_content_type, redact_xtream_url_for_error,
+        validate_xtream_response_metadata,
+    };
+
+    fn source_with_credentials() -> Source {
+        Source {
+            id: Some(7),
+            name: "Private Xtream".to_string(),
+            url: Some("https://xtream.example/player_api.php".to_string()),
+            url_origin: None,
+            username: Some("alice@example.com".to_string()),
+            password: Some("s3cr3t-password".to_string()),
+            source_type: source_type::XTREAM,
+            use_tvg_id: None,
+            enabled: true,
+            user_agent: None,
+            max_streams: None,
+            stream_user_agent: None,
+            last_updated: None,
+        }
+    }
+
+    #[test]
+    fn security_redacts_xtream_url_credentials_in_error_context() {
+        let mut source = source_with_credentials();
+        let url = build_xtream_url(&mut source).unwrap();
+
+        let redacted = redact_xtream_url_for_error(&url);
+
+        assert!(
+            !redacted.contains("alice@example.com"),
+            "redacted Xtream URLs must not leak usernames",
+        );
+        assert!(
+            !redacted.contains("s3cr3t-password"),
+            "redacted Xtream URLs must not leak passwords",
+        );
+        assert!(!redacted.contains("username="));
+        assert!(!redacted.contains("password="));
+    }
+
+    #[test]
+    fn security_rejects_xtream_non_success_status_with_redacted_url() {
+        let mut source = source_with_credentials();
+        let url = build_xtream_url(&mut source).unwrap();
+
+        let error = validate_xtream_response_metadata(
+            &url,
+            StatusCode::UNAUTHORIZED,
+            Some("application/json"),
+        )
+        .expect_err("non-success Xtream statuses must fail before JSON parsing")
+        .to_string();
+
+        assert!(!error.contains("alice@example.com"));
+        assert!(!error.contains("s3cr3t-password"));
+    }
+
+    #[test]
+    fn security_rejects_xtream_non_json_response_with_redacted_url() {
+        let mut source = source_with_credentials();
+        let url = build_xtream_url(&mut source).unwrap();
+
+        let error = validate_xtream_response_metadata(&url, StatusCode::OK, Some("text/html"))
+            .expect_err("non-JSON Xtream responses must fail explicitly")
+            .to_string();
+
+        assert!(!error.contains("alice@example.com"));
+        assert!(!error.contains("s3cr3t-password"));
+    }
+
+    #[test]
+    fn security_accepts_json_content_type_variants() {
+        assert!(is_json_content_type("application/json"));
+        assert!(is_json_content_type("application/json; charset=utf-8"));
+        assert!(is_json_content_type("application/problem+json"));
+        assert!(!is_json_content_type("text/html"));
+    }
+
+    #[test]
+    fn security_rejects_invalid_user_agents_before_xtream_client() {
+        for user_agent in [
+            "Open TV\rInjected: yes",
+            "Open TV\nInjected: yes",
+            "Open TV\0Injected",
+        ] {
+            assert!(
+                build_xtream_client(user_agent).is_err(),
+                "invalid source.user_agent must not reach Xtream reqwest client construction",
+            );
+        }
+    }
 }

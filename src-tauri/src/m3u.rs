@@ -96,11 +96,17 @@ pub fn read_m3u8(mut source: Source, wipe: bool) -> Result<()> {
                     ..Default::default()
                 });
             }
-            if set_http_headers(
+            match set_http_headers(
                 &l1,
                 processing.channel_headers.as_mut().context("no headers")?,
             ) {
-                processing.channel_headers_set = true;
+                Ok(true) => processing.channel_headers_set = true,
+                Ok(false) => {}
+                Err(e) => {
+                    log::log(format!(
+                        "Skipping invalid M3U channel HTTP header on line {c1}: {e:?}"
+                    ));
+                }
             }
         } else if !l1.trim().is_empty() {
             processing.last_non_empty_line = Some(l1);
@@ -171,8 +177,7 @@ fn commit_channel(
 }
 
 pub async fn get_m3u8_from_link(source: Source, wipe: bool) -> Result<()> {
-    let user_agent = get_user_agent_from_source(&source)?;
-    let client = reqwest::Client::builder().user_agent(user_agent).build()?;
+    let client = build_m3u_link_client(&source)?;
     let url = source.url.clone().context("Invalid source")?;
     let mut response = client.get(&url).send().await?;
     if !response.status().is_success() {
@@ -190,6 +195,13 @@ pub async fn get_m3u8_from_link(source: Source, wipe: bool) -> Result<()> {
         file.write(&chunk)?;
     }
     read_m3u8(source, wipe)
+}
+
+fn build_m3u_link_client(source: &Source) -> Result<reqwest::Client> {
+    let user_agent = get_user_agent_from_source(source)?;
+    crate::security_headers::apply_reqwest_user_agent(reqwest::Client::builder(), &user_agent)?
+        .build()
+        .context("failed to build M3U link HTTP client")
 }
 
 fn get_tmp_path() -> String {
@@ -210,27 +222,33 @@ fn extract_non_empty_capture(caps: Captures) -> Option<String> {
         .filter(|s| !s.trim().is_empty())
 }
 
-fn set_http_headers(line: &str, headers: &mut ChannelHttpHeaders) -> bool {
+fn set_http_headers(line: &str, headers: &mut ChannelHttpHeaders) -> Result<bool> {
     if let Some(origin) = HTTP_ORIGIN_REGEX
         .captures(&line)
         .and_then(extract_non_empty_capture)
     {
-        headers.http_origin = Some(origin);
-        return true;
+        headers.http_origin = Some(crate::security_headers::validate_mpv_combined_header_value(
+            "Origin", &origin,
+        )?);
+        return Ok(true);
     } else if let Some(referrer) = HTTP_REFERRER_REGEX
         .captures(&line)
         .and_then(extract_non_empty_capture)
     {
-        headers.referrer = Some(referrer);
-        return true;
+        headers.referrer = Some(crate::security_headers::validate_mpv_combined_header_value(
+            "Referer", &referrer,
+        )?);
+        return Ok(true);
     } else if let Some(user_agent) = HTTP_USER_AGENT_REGEX
         .captures(&line)
         .and_then(extract_non_empty_capture)
     {
-        headers.user_agent = Some(user_agent);
-        return true;
+        headers.user_agent = Some(crate::security_headers::validate_user_agent_header_value(
+            &user_agent,
+        )?);
+        return Ok(true);
     }
-    return false;
+    return Ok(false);
 }
 
 fn get_channel_from_lines(
@@ -301,14 +319,28 @@ fn get_media_type(url: String) -> u8 {
 
 #[cfg(test)]
 mod test_m3u {
-    use std::{env, time::Instant};
+    use crate::m3u::get_channel_from_lines;
+    use crate::{source_type, types::Source};
 
-    use crate::{
-        m3u::{get_channel_from_lines, get_m3u8_from_link},
-        types::Source,
-    };
+    use super::{build_m3u_link_client, set_http_headers};
 
-    use super::read_m3u8;
+    fn m3u_link_source_with_user_agent(user_agent: &str) -> Source {
+        Source {
+            id: Some(1),
+            name: "M3U link".to_string(),
+            url: Some("https://provider.example/playlist.m3u".to_string()),
+            url_origin: None,
+            username: None,
+            password: None,
+            source_type: source_type::M3U_LINK,
+            use_tvg_id: None,
+            enabled: true,
+            user_agent: Some(user_agent.to_string()),
+            max_streams: None,
+            stream_user_agent: None,
+            last_updated: None,
+        }
+    }
 
     #[test]
     fn test_get_channel_from_lines() {
@@ -323,5 +355,49 @@ mod test_m3u {
         assert!(get_channel_from_lines(r#"#EXTINF:-1 tvg-id="Id Of Channel" tvg-name="Name Of Channel" tvg-logo="http://myurl.local/amazing/stuff.png" group-title="|EU| FRANCE HEVC",Alt Name Of Channel"#.to_string(), "http://myurl.local/1111/1111.ts".to_string(), 0, Some(true)).unwrap().name == "Name Of Channel");
         assert!(get_channel_from_lines(r#"#EXTINF:-1 tvg-id="Id Of Channel" tvg-name="" tvg-logo="http://myurl.local/amazing/stuff.png" group-title="|EU| FRANCE HEVC",Alt Name Of Channel"#.to_string(), "http://myurl.local/1111/1111.ts".to_string(), 0, Some(true)).unwrap().name == "Id Of Channel");
         assert!(get_channel_from_lines(r#"#EXTINF:-1 tvg-id="Id Of Channel" tvg-name="" tvg-logo="http://myurl.local/amazing/stuff.png" group-title="|EU| FRANCE HEVC",Alt Name Of Channel"#.to_string(), "http://myurl.local/1111/1111.ts".to_string(), 0, Some(false)).unwrap().name == "Alt Name Of Channel");
+    }
+
+    #[test]
+    fn security_sanitizes_m3u_http_headers_before_storing() {
+        let mut headers = crate::types::ChannelHttpHeaders::default();
+
+        assert!(
+            set_http_headers(
+                "#EXTVLCOPT:http-origin=https://provider.example,referer:https://attacker.example",
+                &mut headers,
+            )
+            .is_err()
+        );
+        assert!(headers.http_origin.is_none());
+
+        assert!(
+            set_http_headers(
+                "#EXTVLCOPT:http-referrer=https://provider.example\r\nX: y",
+                &mut headers
+            )
+            .is_err()
+        );
+        assert!(headers.referrer.is_none());
+
+        assert!(
+            set_http_headers("#EXTVLCOPT:http-user-agent=Open TV\0Injected", &mut headers).is_err()
+        );
+        assert!(headers.user_agent.is_none());
+    }
+
+    #[test]
+    fn security_rejects_invalid_source_user_agents_before_m3u_link_client() {
+        for user_agent in [
+            "Open TV\rInjected: yes",
+            "Open TV\nInjected: yes",
+            "Open TV\0Injected",
+        ] {
+            let source = m3u_link_source_with_user_agent(user_agent);
+
+            assert!(
+                build_m3u_link_client(&source).is_err(),
+                "invalid source.user_agent must not reach M3U-link reqwest client construction",
+            );
+        }
     }
 }
