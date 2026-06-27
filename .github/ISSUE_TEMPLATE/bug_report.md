@@ -8,7 +8,9 @@ assignees: Fredolx
 ---
 
 **Describe the bug**
-A clear and concise description of what the bug is. If it's a complex bug, please provide step-by-step instructions to reproduce it. Feel free to mail your playlist with credentials to my e-mail if it's a parsing issue: frederic.lachapelle7@gmail.com
+A clear and concise description of what the bug is. If it's a complex bug, please provide step-by-step instructions to reproduce it.
+
+Do not post private playlist URLs, provider credentials, account tokens, exploit details, or sensitive logs in public issues. If private data is needed to reproduce a parsing issue, provide only a redacted summary here and use a private disclosure channel.
 
 **Screenshots/Videos**
 If applicable, add screenshots/videos to help explain your problem.

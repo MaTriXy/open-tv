@@ -1,0 +1,44 @@
+name: Public-safe security report
+description: Use only for public-safe security questions. Do not include private data or exploit details.
+title: "[SECURITY]"
+labels: ["security"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not post private playlist URLs, provider credentials, account tokens, exploit details, or sensitive logs in public issues.
+
+        If your report requires sensitive details, use GitHub private vulnerability reporting if available. If it is not available, open a public issue with only a high-level request for private contact.
+  - type: checkboxes
+    id: public-safety
+    attributes:
+      label: Public safety confirmation
+      options:
+        - label: I have not included private playlist URLs, credentials, exploit details, or sensitive logs.
+          required: true
+  - type: dropdown
+    id: report-type
+    attributes:
+      label: Report type
+      options:
+        - Public-safe security hardening question
+        - Public-safe regression report
+        - Request for private security contact
+    validations:
+      required: true
+  - type: textarea
+    id: summary
+    attributes:
+      label: Redacted summary
+      description: Keep this public-safe. Use placeholders for hosts, usernames, tokens, paths, and stream URLs.
+      placeholder: Describe the issue without private data or actionable exploit details.
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Include app version, OS, and install source only.
+      placeholder: "Version: 1.9.1; OS: Windows 11; Install source: Microsoft Store"
+    validations:
+      required: false

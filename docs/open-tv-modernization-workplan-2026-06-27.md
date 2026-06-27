@@ -6,9 +6,9 @@ Materialized deliverable: this plan must be written to docs/open-tv-modernizatio
 
 - Fork: origin is https://github.com/MaTriXy/open-tv.git.
 - Upstream: upstream is https://github.com/Fredolx/open-tv.git and must remain fetch-only for this fork workflow.
-- Current planning worktree: /Users/matrixy/Dev/open-tv-babysitter-modernize on babysitter/modernize-security-2026-06-27.
+- Current planning worktree: /Users/matrixy/Dev/open-tv-babysitter-modernize on modernization-workplan-2026-06-27.
 - Public security issue Fredolx/open-tv#424 covers mpv argument injection, restream binding to 0.0.0.0, CRLF/comma HTTP header injection, silent TLS bypass, disabled CSP, and missing disclosure process.
-- Adjacent security findings: src-tauri/tauri.conf.json has csp: null, src-tauri/capabilities/default.json grants shell:default, settings.mpv_params is free-form, header values flow through M3U/import/utils/mpv/restream without one sanitizer, and ignore_ssl reaches mpv/reqwest/ffmpeg with weak UX.
+- Adjacent security findings identified before the foundation slice: src-tauri/tauri.conf.json had csp: null, src-tauri/capabilities/default.json granted shell:default, settings.mpv_params is free-form, header values flow through M3U/import/utils/mpv/restream without one sanitizer, and ignore_ssl reaches mpv/reqwest/ffmpeg with weak UX.
 - Foundation findings: both package-lock.json and pnpm-lock.yaml exist, frozen pnpm install previously failed, npm audit found high/critical vulnerabilities, Angular specs had provider failures, and local Rust was behind rust-version = 1.91.1.
 
 ## Mechanical Fork Safety And Push Policy
@@ -24,7 +24,7 @@ Required pre-implementation commands for the lane owner to run in that lane work
 - git config push.default nothing
 - test "$(git remote get-url --push upstream)" = DISABLED_UPSTREAM_PUSH
 - ! git push --dry-run upstream HEAD
-- git push --dry-run origin HEAD:refs/heads/babysitter/modernization-integration-2026-06-27
+- git push --dry-run origin HEAD:refs/heads/modernization-integration-2026-06-27
 
 Required local generated artifact: .git/hooks/pre-push must reject pushes when the remote name or URL contains upstream or Fredolx/open-tv. This hook is local safety evidence, not a committed file. Permanent committed evidence goes in docs/modernization-baseline-2026-06-27.md.
 
@@ -32,25 +32,25 @@ Note for this planning run: the plan requires the future implementation lane to 
 
 ## Branch, Worktree, And Merge Strategy
 
-- Integration branch: babysitter/modernization-integration-2026-06-27 in /Users/matrixy/Dev/open-tv-modernization-integration.
-- Security branch: babysitter/security-hardening-2026-06-27 in /Users/matrixy/Dev/open-tv-security.
-- Dependency branch: babysitter/dependency-modernization-2026-06-27 in /Users/matrixy/Dev/open-tv-deps.
-- Testing branch: babysitter/test-ci-repair-2026-06-27 in /Users/matrixy/Dev/open-tv-tests.
-- Release branch: babysitter/release-workflow-2026-06-27 in /Users/matrixy/Dev/open-tv-release.
-- Product roadmap branch: babysitter/latest-features-roadmap-2026-06-27 in /Users/matrixy/Dev/open-tv-features.
+- Integration branch: modernization-integration-2026-06-27 in /Users/matrixy/Dev/open-tv-modernization-integration.
+- Security branch: security-hardening-2026-06-27 in /Users/matrixy/Dev/open-tv-security.
+- Dependency branch: dependency-modernization-2026-06-27 in /Users/matrixy/Dev/open-tv-deps.
+- Testing branch: test-ci-repair-2026-06-27 in /Users/matrixy/Dev/open-tv-tests.
+- Release branch: release-workflow-2026-06-27 in /Users/matrixy/Dev/open-tv-release.
+- Product roadmap branch: latest-features-roadmap-2026-06-27 in /Users/matrixy/Dev/open-tv-features.
 
 Implementation kickoff commands:
 
 - git fetch origin --prune
 - git fetch upstream --prune
-- git worktree add /Users/matrixy/Dev/open-tv-modernization-integration -b babysitter/modernization-integration-2026-06-27 origin/main
-- git worktree add /Users/matrixy/Dev/open-tv-security -b babysitter/security-hardening-2026-06-27 origin/main
-- git worktree add /Users/matrixy/Dev/open-tv-deps -b babysitter/dependency-modernization-2026-06-27 origin/main
-- git worktree add /Users/matrixy/Dev/open-tv-tests -b babysitter/test-ci-repair-2026-06-27 origin/main
-- git worktree add /Users/matrixy/Dev/open-tv-release -b babysitter/release-workflow-2026-06-27 origin/main
-- git worktree add /Users/matrixy/Dev/open-tv-features -b babysitter/latest-features-roadmap-2026-06-27 origin/main
+- git worktree add /Users/matrixy/Dev/open-tv-modernization-integration -b modernization-integration-2026-06-27 origin/main
+- git worktree add /Users/matrixy/Dev/open-tv-security -b security-hardening-2026-06-27 origin/main
+- git worktree add /Users/matrixy/Dev/open-tv-deps -b dependency-modernization-2026-06-27 origin/main
+- git worktree add /Users/matrixy/Dev/open-tv-tests -b test-ci-repair-2026-06-27 origin/main
+- git worktree add /Users/matrixy/Dev/open-tv-release -b release-workflow-2026-06-27 origin/main
+- git worktree add /Users/matrixy/Dev/open-tv-features -b latest-features-roadmap-2026-06-27 origin/main
 
-Each lane pushes only its branch with git push origin HEAD:refs/heads/<lane-branch>. The integration lead merges lane branches into babysitter/modernization-integration-2026-06-27, resolves shared-file conflicts, and pushes only with git push origin HEAD:refs/heads/babysitter/modernization-integration-2026-06-27.
+Each lane pushes only its branch with git push origin HEAD:refs/heads/<lane-branch>. The integration lead merges lane branches into modernization-integration-2026-06-27, resolves shared-file conflicts, and pushes only with git push origin HEAD:refs/heads/modernization-integration-2026-06-27.
 
 ## Phase 0 - Fork Safety And Baseline Freeze
 
@@ -77,7 +77,7 @@ Exit gates:
 - test -s docs/open-tv-modernization-workplan-2026-06-27.md
 - test "$(git remote get-url --push upstream)" = DISABLED_UPSTREAM_PUSH
 - ! git push --dry-run upstream HEAD
-- git push --dry-run origin HEAD:refs/heads/babysitter/modernization-integration-2026-06-27
+- git push --dry-run origin HEAD:refs/heads/modernization-integration-2026-06-27
 
 99/100 gate: implementation cannot start unless the deliverable exists, upstream push is mechanically blocked, baseline evidence exists, and all dirty files are accounted for.
 
@@ -105,7 +105,7 @@ Expected artifacts:
 
 Exit gates:
 - git worktree list --porcelain
-- git branch --list 'babysitter/*2026-06-27'
+- git branch --list '*2026-06-27'
 - test -s docs/modernization-worktree-map-2026-06-27.md
 
 99/100 gate: every lane has isolated ownership; shared files such as package.json, pnpm-lock.yaml, src-tauri/Cargo.toml, .github/workflows/**, Dockerfile, and README.md require integration-lead arbitration.

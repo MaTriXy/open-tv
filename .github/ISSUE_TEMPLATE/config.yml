@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Private security disclosure
+    url: https://github.com/MaTriXy/open-tv/security/advisories/new
+    about: Do not post private playlist URLs, credentials, exploit details, or sensitive logs in public issues. Use private vulnerability reporting when available.
+  - name: Public-safe security contact request
+    url: https://github.com/MaTriXy/open-tv/issues/new?template=security.yml
+    about: Use this only to request private contact or share a redacted, public-safe security summary.
