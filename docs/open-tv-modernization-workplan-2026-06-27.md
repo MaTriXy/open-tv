@@ -2,6 +2,29 @@
 
 Materialized deliverable: this plan must be written to docs/open-tv-modernization-workplan-2026-06-27.md before implementation starts. It closes the 96-score review gaps by adding exact phase artifacts, mechanical upstream push prevention, Android/iOS readiness gates and waivers, phase-mapped verification, branch/worktree/push strategy, security findings, dependency/test/release/product lanes, and a 99/100 rubric.
 
+## Progress Snapshot - 2026-06-27
+
+Completed and pushed to the MaTriXy fork:
+
+- Phase 0/1 foundation planning and worktree mapping: `modernization-foundation-2026-06-27` at commit `a0ab7c8`.
+- Phase 3 security hardening slice: `security-hardening-2026-06-27` at commit `2ae4385`.
+- Phase 2 dependency/toolchain slice: `dependency-toolchain-2026-06-27` at commit `a40f0cd`.
+- Phase 4 testing and quality-gate slice: `test-ci-repair-2026-06-27` at commit `35f11c9`.
+
+Current next work:
+
+- Integrate completed slices into `modernization-integration-2026-06-27`, resolving shared-file conflicts across `package.json`, docs, Angular spec configuration, and Rust security/test modules.
+- Re-run the full integrated gate set from a clean checkout: pnpm frozen install, Angular production build, Angular headless tests, lint/typecheck, Rust fmt/clippy/tests, audit/advisory checks, and `git diff --check`.
+- Complete Phase 5 dependency/framework modernization beyond the current toolchain baseline: Angular/Tauri/Rust crate upgrades, `cargo audit`/`cargo deny`, advisory exception docs, and dependency upgrade log.
+- Complete Phase 6 CI/release/mobile readiness: GitHub Actions, platform smoke, release documentation, Docker/package metadata, Android/iOS readiness commands or scoped waivers.
+- Complete Phase 7 latest-features roadmap only after foundation gates are integrated green or explicitly waived.
+
+Known open risks:
+
+- Local verification has used newer Node versions than the pinned Node `24.18.0`; CI/integration should run on the pinned version.
+- Upstream push safety is enforced by explicit origin refspecs in completed slices, but the full mechanical git-config/hook hardening still belongs in the integration lane.
+- `lint` in the test/CI slice is currently a documented compiler/typecheck equivalent, not a standalone ESLint configuration.
+
 ## Baseline Findings To Carry Forward
 
 - Fork: origin is https://github.com/MaTriXy/open-tv.git.
