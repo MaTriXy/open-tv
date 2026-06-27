@@ -2,15 +2,28 @@
   "name": "open-tv",
   "version": "1.9.1",
   "scripts": {
+    "preinstall": "node -e \"const ua=process.env.npm_config_user_agent||''; if(!ua.startsWith('pnpm/')) { console.error('Use pnpm 11.9.0: npx -y pnpm@11.9.0 install --frozen-lockfile'); process.exit(1); }\"",
     "ng": "ng",
     "tauri": "tauri",
     "start": "ng serve",
-    "build": "tauri build",
-    "buildMac": "APPLE_SIGNING_IDENTITY=J5GA8GVZ43 tauri build --target universal-apple-darwin",
+    "build": "pnpm build:tauri",
+    "build:web": "ng build --configuration=production",
+    "build:tauri": "tauri build",
+    "buildMac": "pnpm build:mac",
+    "build:mac": "APPLE_SIGNING_IDENTITY=J5GA8GVZ43 tauri build --target universal-apple-darwin",
     "watch": "ng build --watch --configuration development",
-    "test": "ng test"
+    "test": "ng test",
+    "test:ci": "ng test --watch=false --browsers=ChromeHeadless",
+    "tauri:info": "tauri info",
+    "check:deps": "pnpm i --frozen-lockfile",
+    "check:rust": "cargo metadata --manifest-path src-tauri/Cargo.toml --locked --no-deps",
+    "check": "pnpm build:web && pnpm check:rust"
   },
   "private": true,
+  "engines": {
+    "node": "24.18.0",
+    "pnpm": "11.9.0"
+  },
   "dependencies": {
     "@angular/animations": "^17.3.0",
     "@angular/cdk": "^17.3.10",
@@ -24,11 +37,11 @@
     "@angular/router": "^17.3.0",
     "@ng-bootstrap/ng-bootstrap": "^16.0.0",
     "@popperjs/core": "^2.11.8",
-    "@tauri-apps/api": "^2.9.0",
+    "@tauri-apps/api": "2.9.1",
     "@tauri-apps/plugin-clipboard-manager": "^2.3.2",
-    "@tauri-apps/plugin-dialog": "^2.4.2",
+    "@tauri-apps/plugin-dialog": "2.4.2",
     "@tauri-apps/plugin-notification": "^2.3.3",
-    "@tauri-apps/plugin-shell": "^2.3.3",
+    "@tauri-apps/plugin-shell": "2.3.3",
     "ng-keyboard-shortcuts": "^13.0.8",
     "ngx-toastr": "^19.0.0",
     "rxjs": "~7.8.0",
@@ -40,7 +53,7 @@
     "@angular/cli": "^17.3.8",
     "@angular/compiler-cli": "^17.3.0",
     "@angular/localize": "^17.3.0",
-    "@tauri-apps/cli": "^2.9.4",
+    "@tauri-apps/cli": "2.9.6",
     "@types/jasmine": "~5.1.0",
     "jasmine-core": "~5.1.0",
     "karma": "~6.4.0",
@@ -50,5 +63,5 @@
     "karma-jasmine-html-reporter": "~2.1.0",
     "typescript": "~5.4.2"
   },
-  "packageManager": "pnpm@10.10.0+sha512.d615db246fe70f25dcfea6d8d73dee782ce23e2245e3c4f6f888249fb568149318637dca73c2c5c8ef2a4ca0d5657fb9567188bfab47f566d1ee6ce987815c39"
+  "packageManager": "pnpm@11.9.0"
 }

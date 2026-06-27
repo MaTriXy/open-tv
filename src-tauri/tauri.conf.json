@@ -5,8 +5,8 @@
   "build": {
     "frontendDist": "../dist/open-tv/browser",
     "devUrl": "http://localhost:4200",
-    "beforeDevCommand": "npm run start",
-    "beforeBuildCommand": "ng build --configuration=production"
+    "beforeDevCommand": "pnpm start",
+    "beforeBuildCommand": "pnpm build:web"
   },
   "app": {
     "windows": [

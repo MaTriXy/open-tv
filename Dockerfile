@@ -1,9 +1,10 @@
 # Builder stage
-FROM debian:trixie-slim as builder
+FROM node:24.18.0-trixie-slim AS builder
 
 ENV DEBIAN_FRONTEND=noninteractive
 
 RUN apt update && apt install -y \
+  ca-certificates \
   curl \
   wget \
   file \
@@ -14,18 +15,23 @@ RUN apt update && apt install -y \
   libayatana-appindicator3-dev \
   librsvg2-dev \
   libxdo-dev \
-  && curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
-  && apt install -y nodejs \
-  && curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
+  && curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y \
+  && apt clean && rm -rf /var/lib/apt/lists/*
 
 ENV PATH="/root/.cargo/bin:${PATH}"
 
 WORKDIR /app
 
+RUN corepack enable && corepack prepare pnpm@11.9.0 --activate
+
+COPY package.json pnpm-lock.yaml ./
+RUN pnpm config set --location project allowBuilds.esbuild true \
+  && pnpm config set --location project allowBuilds.nice-napi true \
+  && pnpm i --frozen-lockfile
+
 COPY . .
 
-RUN npm install
-RUN npm run tauri build -- --bundles deb
+RUN pnpm exec tauri build -- --bundles deb
 
 # Runtime stage
 FROM debian:trixie-slim

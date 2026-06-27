@@ -84,6 +84,20 @@ docker run --rm -it \
   ghcr.io/fredolx/open-tv:latest
 ```
 
+## Development Toolchain
+This repository pins Node 24.18.0 in `.node-version`, pnpm 11.9.0 in `package.json`, and Rust 1.91.1 with rustfmt and clippy in `rust-toolchain.toml`.
+
+Recommended setup and local checks:
+```
+corepack enable
+corepack prepare pnpm@11.9.0 --activate
+pnpm i --frozen-lockfile
+pnpm start
+pnpm build:web
+pnpm exec tauri info
+pnpm exec tauri build
+```
+
 
 ## Feedback
 Feel free to submit any kind of feedback by creating a new issue.
