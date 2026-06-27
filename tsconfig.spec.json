@@ -3,6 +3,39 @@
   "extends": "./tsconfig.json",
   "compilerOptions": {
     "outDir": "./out-tsc/spec",
+    "baseUrl": ".",
+    "paths": {
+      "@angular/core/testing": [
+        "src/testing/test-bed.ts"
+      ],
+      "@tauri-apps/api/app": [
+        "src/testing/tauri-mocks.ts"
+      ],
+      "@tauri-apps/api/core": [
+        "src/testing/tauri-mocks.ts"
+      ],
+      "@tauri-apps/api/event": [
+        "src/testing/tauri-mocks.ts"
+      ],
+      "@tauri-apps/api/path": [
+        "src/testing/tauri-mocks.ts"
+      ],
+      "@tauri-apps/api/webview": [
+        "src/testing/tauri-mocks.ts"
+      ],
+      "@tauri-apps/plugin-clipboard-manager": [
+        "src/testing/tauri-mocks.ts"
+      ],
+      "@tauri-apps/plugin-dialog": [
+        "src/testing/tauri-mocks.ts"
+      ],
+      "@tauri-apps/plugin-notification": [
+        "src/testing/tauri-mocks.ts"
+      ],
+      "@tauri-apps/plugin-shell": [
+        "src/testing/tauri-mocks.ts"
+      ]
+    },
     "types": [
       "jasmine",
       "@angular/localize"

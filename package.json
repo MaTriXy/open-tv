@@ -12,12 +12,18 @@
     "buildMac": "pnpm build:mac",
     "build:mac": "APPLE_SIGNING_IDENTITY=J5GA8GVZ43 tauri build --target universal-apple-darwin",
     "watch": "ng build --watch --configuration development",
+    "lint": "pnpm typecheck",
+    "typecheck": "ngc -p tsconfig.app.json --noEmit",
     "test": "ng test",
     "test:ci": "ng test --watch=false --browsers=ChromeHeadless",
     "tauri:info": "tauri info",
     "check:deps": "pnpm i --frozen-lockfile",
-    "check:rust": "cargo metadata --manifest-path src-tauri/Cargo.toml --locked --no-deps",
-    "check": "pnpm build:web && pnpm check:rust"
+    "check:rust": "pnpm rust:check",
+    "rust:fmt": "cargo +1.91.1 fmt --manifest-path src-tauri/Cargo.toml --all -- --check",
+    "rust:clippy": "cargo +1.91.1 clippy --manifest-path src-tauri/Cargo.toml --locked --all-targets --all-features -- -D warnings",
+    "rust:test": "cargo +1.91.1 test --manifest-path src-tauri/Cargo.toml --locked --all-targets --all-features",
+    "rust:check": "pnpm rust:fmt && pnpm rust:clippy && pnpm rust:test",
+    "check": "pnpm check:deps && pnpm lint && pnpm rust:check"
   },
   "private": true,
   "engines": {

@@ -39,10 +39,10 @@ fn start_ffmpeg_listening(channel: Channel, restream_dir: PathBuf) -> Result<Chi
             command.arg("-headers");
             command.arg(header);
         }
-        if let Some(ignore_ssl) = headers.ignore_ssl {
-            if ignore_ssl {
-                command.args(security_headers::build_ffmpeg_tls_verify_bypass_args());
-            }
+        if let Some(ignore_ssl) = headers.ignore_ssl
+            && ignore_ssl
+        {
+            command.args(security_headers::build_ffmpeg_tls_verify_bypass_args());
         }
     }
     #[cfg(target_os = "windows")]
@@ -86,7 +86,7 @@ async fn start_web_server(
             rx.await.ok();
         });
     let handle = tokio::spawn(server);
-    return Ok((tx, handle));
+    Ok((tx, handle))
 }
 
 pub(crate) fn restream_bind_addr(port: u16) -> SocketAddr {
@@ -248,6 +248,14 @@ mod tests {
             advertised,
             vec![loopback_restream_url(31337)],
             "loopback-only restream mode must not advertise LAN or WAN URLs",
+        );
+    }
+
+    #[test]
+    fn security_loopback_restream_url_preserves_requested_port() {
+        assert_eq!(
+            loopback_restream_url(4567),
+            "http://127.0.0.1:4567/stream.m3u8"
         );
     }
 }

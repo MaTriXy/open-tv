@@ -55,7 +55,7 @@ pub fn read_m3u8(mut source: Source, wipe: bool) -> Result<()> {
     };
     let file = File::open(path).context("Failed to open m3u8 file")?;
     let reader = BufReader::new(file);
-    let mut lines = reader.lines().enumerate();
+    let lines = reader.lines().enumerate();
     let mut sql = sql::get_conn()?;
     let mut channel_preserve: Vec<ChannelPreserve> = Vec::new();
     let tx = sql.transaction()?;
@@ -76,7 +76,7 @@ pub fn read_m3u8(mut source: Source, wipe: bool) -> Result<()> {
         use_tvg_id: source.use_tvg_id,
         line_count: 0,
     };
-    while let Some((c1, l1)) = lines.next() {
+    for (c1, l1) in lines {
         processing.line_count = c1;
         let l1 = match l1.with_context(|| format!("Failed to process line {c1}")) {
             Ok(r) => r,
@@ -133,7 +133,7 @@ fn try_commit_channel(processing: &mut M3UProcessing, tx: &Transaction) {
             processing.channel_headers.take(),
             processing.source_id,
             processing.use_tvg_id,
-            &tx,
+            tx,
         )
         .with_context(|| {
             format!(
@@ -192,7 +192,7 @@ pub async fn get_m3u8_from_link(source: Source, wipe: bool) -> Result<()> {
     }
     let mut file = std::fs::File::create(get_tmp_path())?;
     while let Some(chunk) = response.chunk().await? {
-        file.write(&chunk)?;
+        file.write_all(&chunk)?;
     }
     read_m3u8(source, wipe)
 }
@@ -213,7 +213,7 @@ fn get_tmp_path() -> String {
         std::fs::create_dir_all(&path).unwrap();
     }
     path.push("get.m3u");
-    return path.to_string_lossy().to_string();
+    path.to_string_lossy().to_string()
 }
 
 fn extract_non_empty_capture(caps: Captures) -> Option<String> {
@@ -224,7 +224,7 @@ fn extract_non_empty_capture(caps: Captures) -> Option<String> {
 
 fn set_http_headers(line: &str, headers: &mut ChannelHttpHeaders) -> Result<bool> {
     if let Some(origin) = HTTP_ORIGIN_REGEX
-        .captures(&line)
+        .captures(line)
         .and_then(extract_non_empty_capture)
     {
         headers.http_origin = Some(crate::security_headers::validate_mpv_combined_header_value(
@@ -232,7 +232,7 @@ fn set_http_headers(line: &str, headers: &mut ChannelHttpHeaders) -> Result<bool
         )?);
         return Ok(true);
     } else if let Some(referrer) = HTTP_REFERRER_REGEX
-        .captures(&line)
+        .captures(line)
         .and_then(extract_non_empty_capture)
     {
         headers.referrer = Some(crate::security_headers::validate_mpv_combined_header_value(
@@ -240,7 +240,7 @@ fn set_http_headers(line: &str, headers: &mut ChannelHttpHeaders) -> Result<bool
         )?);
         return Ok(true);
     } else if let Some(user_agent) = HTTP_USER_AGENT_REGEX
-        .captures(&line)
+        .captures(line)
         .and_then(extract_non_empty_capture)
     {
         headers.user_agent = Some(crate::security_headers::validate_user_agent_header_value(
@@ -248,7 +248,7 @@ fn set_http_headers(line: &str, headers: &mut ChannelHttpHeaders) -> Result<bool
         )?);
         return Ok(true);
     }
-    return Ok(false);
+    Ok(false)
 }
 
 fn get_channel_from_lines(
@@ -276,9 +276,9 @@ fn get_channel_from_lines(
                     .and_then(extract_non_empty_capture)
             };
             if let Some(true) = use_tvg_id {
-                return id().or(name_alt());
+                id().or(name_alt())
             } else {
-                return name_alt().or(id());
+                name_alt().or(id())
             }
         })
         .context("Couldn't find name from Name or ID")?;
@@ -309,18 +309,17 @@ fn get_channel_from_lines(
 }
 
 fn get_media_type(url: String) -> u8 {
-    let media_type = if url.ends_with(".mp4") || url.ends_with(".mkv") {
+    if url.ends_with(".mp4") || url.ends_with(".mkv") {
         media_type::MOVIE
     } else {
         media_type::LIVESTREAM
-    };
-    return media_type;
+    }
 }
 
 #[cfg(test)]
 mod test_m3u {
-    use crate::m3u::get_channel_from_lines;
-    use crate::{source_type, types::Source};
+    use crate::m3u::{get_channel_from_lines, get_media_type};
+    use crate::{media_type, source_type, types::Source};
 
     use super::{build_m3u_link_client, set_http_headers};
 
@@ -399,5 +398,17 @@ mod test_m3u {
                 "invalid source.user_agent must not reach M3U-link reqwest client construction",
             );
         }
+    }
+
+    #[test]
+    fn security_parser_classifies_file_media_without_treating_stream_urls_as_movies() {
+        assert_eq!(
+            get_media_type("https://provider.example/movie.mkv".to_string()),
+            media_type::MOVIE
+        );
+        assert_eq!(
+            get_media_type("https://provider.example/live/1.ts".to_string()),
+            media_type::LIVESTREAM
+        );
     }
 }

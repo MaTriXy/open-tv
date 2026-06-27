@@ -103,7 +103,7 @@ pub async fn play(
                             first = false;
                         }
                     }
-                    if error != "" {
+                    if !error.is_empty() {
                         Err(anyhow::anyhow!(error))
                     } else {
                         Err(anyhow::anyhow!("Mpv encountered an unknown error"))
@@ -235,10 +235,10 @@ fn set_headers(
     {
         args.push(format!("{ARG_USER_AGENT}{user_agent}"));
     }
-    if let Some(ignore_ssl) = headers.ignore_ssl {
-        if ignore_ssl == true {
-            args.push(crate::security_headers::build_mpv_invalid_certificate_bypass_arg());
-        }
+    if let Some(ignore_ssl) = headers.ignore_ssl
+        && ignore_ssl
+    {
+        args.push(crate::security_headers::build_mpv_invalid_certificate_bypass_arg());
     }
     if let Some(headers) = crate::security_headers::build_mpv_http_header_fields(&headers)? {
         args.push(format!("{ARG_HTTP_HEADERS}{headers}"));
@@ -249,7 +249,7 @@ fn set_headers(
 fn get_path(path_str: String) -> String {
     let path = Path::new(&path_str);
     let path = path.join(get_file_name());
-    return path.to_string_lossy().to_string();
+    path.to_string_lossy().to_string()
 }
 
 fn get_file_name() -> String {
@@ -261,7 +261,12 @@ fn get_file_name() -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        append_media_url_args, normalize_media_url_args_for_mpv, validate_user_mpv_params,
+        ARG_HTTP_HEADERS, ARG_USER_AGENT, append_media_url_args, normalize_media_url_args_for_mpv,
+        set_headers, validate_user_mpv_params,
+    };
+    use crate::{
+        source_type,
+        types::{ChannelHttpHeaders, Source},
     };
 
     #[test]
@@ -272,6 +277,7 @@ mod tests {
             "--script-opts=ytdl_hook-ytdl_path=/tmp/fake-ytdl",
             "--config=/tmp/mpv.conf",
             "--profile=external-provider-profile",
+            "--no-config",
             "--input-conf=/tmp/input.conf",
             "--input-ipc-server=/tmp/mpv.sock",
             "--input-commands=quit",
@@ -316,6 +322,61 @@ mod tests {
                 "-https://provider.example/live/1.ts".to_string(),
                 "-https://provider.example/live/2.ts".to_string(),
             ],
+        );
+    }
+
+    #[test]
+    fn security_applies_channel_headers_and_tls_bypass_to_mpv_args_only_when_enabled() {
+        let source = Some(Source {
+            id: Some(1),
+            name: "Provider".to_string(),
+            url: Some("https://provider.example/playlist.m3u".to_string()),
+            url_origin: None,
+            username: None,
+            password: None,
+            source_type: source_type::M3U_LINK,
+            use_tvg_id: None,
+            enabled: true,
+            user_agent: None,
+            max_streams: None,
+            stream_user_agent: Some("Source Stream UA".to_string()),
+            last_updated: None,
+        });
+        let mut args = Vec::new();
+
+        set_headers(
+            Some(ChannelHttpHeaders {
+                http_origin: Some("https://provider.example".to_string()),
+                referrer: Some("https://provider.example/watch".to_string()),
+                user_agent: Some("Channel UA".to_string()),
+                ignore_ssl: Some(false),
+                ..Default::default()
+            }),
+            &mut args,
+            &source,
+        )
+        .unwrap();
+
+        assert!(args.contains(&format!("{ARG_USER_AGENT}Channel UA")));
+        assert!(args.iter().any(|arg| arg.starts_with(ARG_HTTP_HEADERS)));
+        assert!(
+            !args.contains(&crate::security_headers::build_mpv_invalid_certificate_bypass_arg())
+        );
+
+        let mut args = Vec::new();
+        set_headers(
+            Some(ChannelHttpHeaders {
+                ignore_ssl: Some(true),
+                ..Default::default()
+            }),
+            &mut args,
+            &source,
+        )
+        .unwrap();
+
+        assert!(args.contains(&format!("{ARG_USER_AGENT}Source Stream UA")));
+        assert!(
+            args.contains(&crate::security_headers::build_mpv_invalid_certificate_bypass_arg())
         );
     }
 }
